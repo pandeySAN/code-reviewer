@@ -1,0 +1,73 @@
+app = "ai-code-review-bot"
+primary_region = "iad"     # Washington DC — close to GitHub's servers
+kill_signal = "SIGINT"
+kill_timeout = "15s"
+
+[experimental]
+  auto_rollback = true
+
+# ── API Service ───────────────────────────────────────────────────────────────
+[build]
+  dockerfile = "Dockerfile"
+
+[deploy]
+  release_command = "alembic upgrade head"
+  strategy = "rolling"
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 8000
+  auto_stop_machines = true
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 80
+    handlers = ["http"]
+    force_https = true
+
+  [[services.ports]]
+    port = 443
+    handlers = ["tls", "http"]
+
+  [services.concurrency]
+    type = "connections"
+    hard_limit = 100
+    soft_limit = 80
+
+  [[services.http_checks]]
+    interval = "10s"
+    timeout = "3s"
+    grace_period = "15s"
+    method = "GET"
+    path = "/health"
+    protocol = "http"
+
+# ── Celery Worker ─────────────────────────────────────────────────────────────
+[[processes]]
+  name = "worker"
+  cmd = ["celery", "-A", "app.tasks.review_jobs.celery_app", "worker",
+         "--loglevel=info", "--concurrency=4", "-Q", "review_jobs"]
+
+# ── Environment ───────────────────────────────────────────────────────────────
+[env]
+  ENVIRONMENT = "production"
+  LOG_LEVEL = "INFO"
+  PORT = "8000"
+
+# Secrets are set via: flyctl secrets set KEY=VALUE
+# Required secrets:
+#   GITHUB_APP_ID
+#   GITHUB_PRIVATE_KEY
+#   GITHUB_WEBHOOK_SECRET
+#   OPENAI_API_KEY
+#   ANTHROPIC_API_KEY
+#   DATABASE_URL
+#   REDIS_URL
+#   SECRET_KEY
+
+# ── Scaling ───────────────────────────────────────────────────────────────────
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1

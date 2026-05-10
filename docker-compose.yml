@@ -1,0 +1,97 @@
+services:
+  # ── FastAPI Application ─────────────────────────────────────────────────────
+  api:
+    build: .
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://botuser:botpass@postgres:5432/code_review_bot
+      - REDIS_URL=redis://redis:6379/0
+      - ENVIRONMENT=development
+    env_file:
+      - .env
+    volumes:
+      - .:/code
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Celery Worker ───────────────────────────────────────────────────────────
+  worker:
+    build: .
+    command: celery -A app.tasks.review_jobs.celery_app worker --loglevel=info --concurrency=4 -Q review_jobs
+    environment:
+      - DATABASE_URL=postgresql://botuser:botpass@postgres:5432/code_review_bot
+      - REDIS_URL=redis://redis:6379/0
+      - ENVIRONMENT=development
+    env_file:
+      - .env
+    volumes:
+      - .:/code
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  # ── Celery Beat (scheduled tasks) ───────────────────────────────────────────
+  beat:
+    build: .
+    command: celery -A app.tasks.review_jobs.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule
+    environment:
+      - DATABASE_URL=postgresql://botuser:botpass@postgres:5432/code_review_bot
+      - REDIS_URL=redis://redis:6379/0
+      - ENVIRONMENT=development
+    env_file:
+      - .env
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  # ── Flower (Celery monitoring UI) ───────────────────────────────────────────
+  flower:
+    build: .
+    command: celery -A app.tasks.review_jobs.celery_app flower --port=5555
+    ports:
+      - "5555:5555"
+    env_file:
+      - .env
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  # ── PostgreSQL ──────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: botuser
+      POSTGRES_PASSWORD: botpass
+      POSTGRES_DB: code_review_bot
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U botuser -d code_review_bot" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis ───────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:

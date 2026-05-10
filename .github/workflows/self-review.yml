@@ -1,0 +1,52 @@
+name: Self Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main, develop]
+
+jobs:
+  ai-review:
+    name: AI Code Review
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Trigger AI Review
+        id: trigger_review
+        run: |
+          RESPONSE=$(curl -s -X POST \
+            -H "Content-Type: application/json" \
+            -H "Authorization: Bearer ${{ secrets.BOT_API_TOKEN }}" \
+            "${{ vars.BOT_API_URL }}/reviews/pr/${{ github.repository_owner }}/${{ github.event.repository.name }}/${{ github.event.pull_request.number }}/trigger" \
+            -d '{
+              "head_sha": "${{ github.event.pull_request.head.sha }}",
+              "pr_title": "${{ github.event.pull_request.title }}"
+            }')
+          echo "response=$RESPONSE" >> $GITHUB_OUTPUT
+          echo "Review triggered: $RESPONSE"
+
+      - name: Wait for review completion
+        run: |
+          echo "Waiting 45s for AI review to complete..."
+          sleep 45
+
+      - name: Fetch review result
+        run: |
+          curl -s \
+            -H "Authorization: Bearer ${{ secrets.BOT_API_TOKEN }}" \
+            "${{ vars.BOT_API_URL }}/reviews/pr/${{ github.repository_owner }}/${{ github.event.repository.name }}/${{ github.event.pull_request.number }}" \
+            | python3 -c "
+          import json, sys
+          reviews = json.load(sys.stdin)
+          if reviews:
+            r = reviews[0]
+            print(f'Status: {r[\"status\"]}')
+            print(f'Comments: {r[\"comment_count\"]}')
+            print(f'Model: {r[\"model_used\"]}')
+          else:
+            print('No review found')
+          "

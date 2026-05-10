@@ -1,0 +1,27 @@
+# .ai-review.yml
+# The bot reviews its own PRs using these rules.
+
+enabled: true
+model: gpt-4o
+review_level: detailed
+
+ignore_paths:
+  - "migrations/**"
+  - "*.md"
+  - "*.toml"
+  - "*.ini"
+  - ".github/**"
+  - "fly.toml"
+  - "docker-compose.yml"
+
+severity_threshold: warning
+
+custom_rules:
+  - "All async functions that call external APIs must have try/except error handling"
+  - "Never hardcode API keys or secrets — always use settings/env vars"
+  - "All new endpoints must have a corresponding test in tests/"
+  - "Log every significant state transition with structlog"
+  - "FastAPI route functions must use Depends() for DB sessions"
+
+post_summary: true
+block_merge_on: error
